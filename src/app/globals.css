@@ -10,6 +10,9 @@
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
   --font-mono: var(--font-geist-mono);
+
+  /* Extra-small breakpoint for tight portrait phones (iPhone SE, etc.) */
+  --breakpoint-xs: 28rem; /* 448px */
 }
 
 @media (prefers-color-scheme: dark) {

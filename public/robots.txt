@@ -1,0 +1,9 @@
+User-agent: *
+Allow: /
+Disallow: /api/
+Disallow: /dashboard/
+Disallow: /new/
+Disallow: /project/
+Disallow: /settings/
+
+Sitemap: https://clipforge.ai/sitemap.xml

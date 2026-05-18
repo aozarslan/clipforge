@@ -1,0 +1,386 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+enum PlanType {
+  FREE
+  STARTER
+  PRO
+  AGENCY
+}
+
+enum ProjectStatus {
+  UPLOADING
+  QUEUED
+  TRANSCRIBING
+  ANALYZING
+  CLIPPING
+  GENERATING
+  COMPLETED
+  FAILED
+}
+
+enum ClipStatus {
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+}
+
+model User {
+  id               String    @id @default(cuid())
+  email            String    @unique
+  name             String?
+  avatarUrl        String?
+  plan             PlanType  @default(FREE)
+  stripeCustomerId String?   @unique
+  stripeSubId      String?
+  creditsUsed      Int       @default(0)
+  creditsLimit     Int       @default(3)
+  // Brand Kit — applied to watermarks, share OG cards, poster generator
+  brandColor       String?   // hex, e.g. "#7c3aed"
+  brandLogoKey     String?   // R2 key for uploaded logo PNG (transparent bg)
+  brandName        String?   // optional display name override (instead of @username)
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
+  projects         Project[]
+  socialAccounts   SocialAccount[]
+  projectTemplates ProjectTemplate[]
+}
+
+/// Connected social media accounts for ground-truth analytics integration.
+/// Each user can connect multiple accounts (TikTok personal + business, etc).
+model SocialAccount {
+  id                String   @id @default(cuid())
+  userId            String
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Platform identifier (currently only "tiktok"; future: "instagram", "youtube")
+  platform          String
+  /// External account ID from the OAuth provider
+  externalId        String
+  /// Display username (shown in UI)
+  username          String?
+  /// Profile avatar URL from provider
+  avatarUrl         String?
+  /// OAuth access token (encrypted at-rest by Postgres + KMS if available)
+  accessToken       String
+  /// OAuth refresh token (some providers don't return one)
+  refreshToken      String?
+  /// Token expiry — null if non-expiring
+  expiresAt         DateTime?
+  /// OAuth scopes granted, comma-separated
+  scopes            String?
+  /// Connection state: "active", "expired", "revoked"
+  status            String   @default("active")
+  /// Last successful API call to this account
+  lastSyncedAt      DateTime?
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@unique([userId, platform, externalId])
+  @@index([userId, platform])
+}
+
+model Batch {
+  id        String    @id @default(cuid())
+  userId    String
+  createdAt DateTime  @default(now())
+  projects  Project[]
+
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+model Project {
+  id             String        @id @default(cuid())
+  userId         String
+  user           User          @relation(fields: [userId], references: [id])
+  batchId        String?
+  batch          Batch?        @relation(fields: [batchId], references: [id])
+  title          String?
+  sourceUrl      String?
+  sourceFileKey  String?
+  duration       Int?
+  status         ProjectStatus @default(UPLOADING)
+  progress       Int           @default(0)
+  errorMessage   String?
+  transcript     Json?
+  language       String?        // detected source language (Whisper)
+  outputLanguage String         @default("tr")  // user's chosen output: "tr", "en", "auto" (match source)
+  subtitleStyle  String         @default("tiktok")  // burn-in style: "tiktok", "bold", "minimal", "none"
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  clips          Clip[]
+
+  @@index([userId, createdAt(sort: Desc)])
+  @@index([batchId])
+}
+
+model Clip {
+  id              String     @id @default(cuid())
+  projectId       String
+  project         Project    @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  startTime       Float
+  endTime         Float
+  duration        Float
+  status          ClipStatus @default(PENDING)
+  fileKey         String?
+  thumbnailKey    String?
+  title           String?
+  caption         Json?
+  hook            Json?
+  hashtags        String[]
+  viralScore      Int?
+  subtitleFileKey String?
+  tiktokReady     Boolean    @default(false)
+  reelsReady      Boolean    @default(false)
+  shortsReady     Boolean    @default(false)
+  /// Content Calendar — kullanıcının bu klibi yayınlamayı planladığı tarih (UTC).
+  /// Null = planlanmamış. Worker bu alanı geçen klipleri analytics sync için tetikler.
+  scheduledFor    DateTime?
+  /// Kullanıcı bir paylaşım platformunda yayınladığında bu set edilir.
+  /// TikTok OAuth post-publish callback'i ya da manuel "Yayınlandı işaretle" butonu doldurur.
+  publishedAt     DateTime?
+  /// Birincil paylaşım platformu (calendar grid'de renkli pin için).
+  /// "tiktok" | "shorts" | "reels" | "x" | "instagram" | null
+  scheduledPlatform String?
+  createdAt       DateTime   @default(now())
+  updatedAt       DateTime   @updatedAt
+  approvalRequests ApprovalRequest[]
+  analytics       ClipAnalytics[]
+  localizations   ClipLocalization[]
+
+  @@index([projectId])
+  @@index([scheduledFor])
+}
+
+model UsageLog {
+  id          String   @id @default(cuid())
+  userId      String
+  action      String
+  creditsUsed Int
+  metadata    Json?
+  createdAt   DateTime @default(now())
+
+  @@index([userId, createdAt])
+}
+
+// ---------------------------------------------------------------------------
+// Feature: Project Templates
+//
+// Lets agencies save a "playbook" — output language, subtitle style, target
+// platform — once and re-use it on every new upload. Stored per-user.
+// ---------------------------------------------------------------------------
+
+model ProjectTemplate {
+  id              String   @id @default(cuid())
+  userId          String
+  user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  name            String   // "TikTok TR Viral", "LinkedIn Business EN", etc.
+  outputLanguage  String   @default("tr")
+  subtitleStyle   String   @default("tiktok")
+  targetDuration  Int      @default(30)  // seconds — guides clipping algorithm
+  hashtagSeed     String[] // anchor tags every clip starts with
+  /// JSON instructions appended to AI prompts when this template is active.
+  /// Example: { "tone": "professional", "audience": "B2B SaaS founders" }
+  promptOverrides Json?
+  isDefault       Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+// ---------------------------------------------------------------------------
+// Feature: Team Workspace
+//
+// Multi-seat AGENCY plan: an owner invites editors. Editors share quota and
+// project access but cannot manage billing.
+// ---------------------------------------------------------------------------
+
+model Team {
+  id        String           @id @default(cuid())
+  name      String
+  ownerId   String
+  /// Shared quota the team draws from — billed to the owner.
+  /// Null = unlimited (rare).
+  creditsLimit Int           @default(100)
+  creditsUsed  Int           @default(0)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
+  members   TeamMembership[]
+  invites   TeamInvite[]
+
+  @@index([ownerId])
+}
+
+model TeamMembership {
+  id        String   @id @default(cuid())
+  teamId    String
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  userId    String
+  /// "owner" | "editor" | "viewer"
+  role      String   @default("editor")
+  joinedAt  DateTime @default(now())
+
+  @@unique([teamId, userId])
+  @@index([userId])
+}
+
+model TeamInvite {
+  id        String   @id @default(cuid())
+  teamId    String
+  team      Team     @relation(fields: [teamId], references: [id], onDelete: Cascade)
+  email     String
+  /// One-time token sent in the invite email — consumed on accept.
+  token     String   @unique
+  role      String   @default("editor")
+  invitedBy String
+  expiresAt DateTime
+  acceptedAt DateTime?
+  createdAt DateTime @default(now())
+
+  @@index([teamId])
+  @@index([email])
+}
+
+// ---------------------------------------------------------------------------
+// Feature: Clip Comments
+//
+// Threaded notes attached to a clip — agencies/teams use this for internal
+// feedback during the review flow. Public share pages MAY surface them later
+// behind a flag, but for now they're internal-only.
+// ---------------------------------------------------------------------------
+
+model ClipComment {
+  id        String   @id @default(cuid())
+  clipId    String
+  authorId  String
+  /// Markdown allowed (strict subset rendered by the UI).
+  body      String
+  /// Optional parent for threading.
+  parentId  String?
+  /// Soft-delete: if true, body is replaced with "[silindi]" on read.
+  deletedAt DateTime?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([clipId, createdAt])
+  @@index([authorId])
+}
+
+// ---------------------------------------------------------------------------
+// Feature: Approval Workflow
+//
+// Lets an agency send a clip to a client for sign-off. Generates a shareable
+// /approve/[token] page where the client clicks Approve or Reject + leaves
+// a note. The clip's status flag flips and the owner gets notified.
+// ---------------------------------------------------------------------------
+
+model ApprovalRequest {
+  id          String   @id @default(cuid())
+  clipId      String
+  clip        Clip     @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  requestedBy String
+  /// Public token used in the /approve/[token] URL. URL-safe random.
+  token       String   @unique
+  /// "pending" | "approved" | "rejected" | "expired"
+  status      String   @default("pending")
+  /// Optional context shown to the reviewer ("Final cut, lütfen onayla").
+  note        String?
+  reviewerNote String?
+  reviewedAt  DateTime?
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  @@index([clipId])
+  @@index([requestedBy, createdAt(sort: Desc)])
+}
+
+// ---------------------------------------------------------------------------
+// Feature: Referral Program
+//
+// Each user gets a short referral code that grants both inviter + invitee
+// 10 credits on the invitee's first paid subscription. Self-serve growth.
+// ---------------------------------------------------------------------------
+
+model Referral {
+  id          String   @id @default(cuid())
+  inviterId   String
+  /// User who signed up via the inviter's code. May be null until they sign up.
+  inviteeId   String?
+  /// Short code shown to the inviter (e.g. "ALI-K9T2").
+  code        String   @unique
+  /// "pending_signup" | "pending_paid" | "rewarded" | "expired"
+  status      String   @default("pending_signup")
+  /// When the invitee's first paid subscription kicked in.
+  rewardedAt  DateTime?
+  creditsAwarded Int   @default(0)
+  expiresAt   DateTime?
+  createdAt   DateTime @default(now())
+
+  @@index([inviterId])
+  @@index([inviteeId])
+}
+
+// ---------------------------------------------------------------------------
+// Feature: Per-platform analytics snapshot
+//
+// Worker fetches view/like/share/comment counts from each connected platform
+// and writes a row per (clip, platform, snapshot). Older rows are kept so we
+// can chart growth over time. Used by /analytics + #19 viral-score calibration.
+// ---------------------------------------------------------------------------
+
+// ---------------------------------------------------------------------------
+// Feature: Clip Localization (multi-language auto-distribution)
+//
+// Each Clip can have N localizations. We translate title, hook, caption,
+// hashtags, and subtitle plaintext, then optionally render a localized
+// subtitle-burned variant. Stored separately so re-translation is cheap.
+// ---------------------------------------------------------------------------
+
+model ClipLocalization {
+  id        String   @id @default(cuid())
+  clipId    String
+  clip      Clip     @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  /// Target locale code (BCP-47 short form): "en", "es", "de", etc.
+  locale    String
+  title     String?
+  hook      String?
+  caption   String?
+  hashtags  String[]
+  /// Plaintext subtitle (optional — used by subtitle-burn worker job)
+  subtitle  String?
+  /// File key for a render with this locale's subtitle baked in.
+  /// Null until the user triggers a localized render.
+  renderedFileKey String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([clipId, locale])
+  @@index([clipId])
+}
+
+model ClipAnalytics {
+  id           String   @id @default(cuid())
+  clipId       String
+  clip         Clip     @relation(fields: [clipId], references: [id], onDelete: Cascade)
+  platform     String   // "tiktok" | "shorts" | "reels" | "x" | "instagram"
+  /// The post ID on the platform (TikTok's video_id, YT video ID, etc.)
+  externalId   String?
+  views        Int      @default(0)
+  likes        Int      @default(0)
+  comments     Int      @default(0)
+  shares       Int      @default(0)
+  /// Engagement % computed by worker = (likes+comments+shares)/views * 100
+  engagement   Float    @default(0)
+  fetchedAt    DateTime @default(now())
+
+  @@index([clipId, fetchedAt(sort: Desc)])
+  @@index([platform, fetchedAt(sort: Desc)])
+}

@@ -1,0 +1,78 @@
+# ─────────────────────────────────────────────────────────────
+# Stage 1: deps
+# Install production + dev deps so tsx can run TypeScript directly.
+# ─────────────────────────────────────────────────────────────
+FROM node:20-alpine AS deps
+
+# Install build tools for native modules (ioredis, etc.)
+RUN apk add --no-cache python3 make g++
+
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --ignore-scripts
+
+# ─────────────────────────────────────────────────────────────
+# Stage 2: runtime
+# Minimal image with FFmpeg (full build w/ libass, libfreetype),
+# yt-dlp, MediaPipe (Smart Reframe), and the worker source.
+# Switched from alpine to debian-slim because mediapipe binary
+# wheels don't ship for musl libc.
+# ─────────────────────────────────────────────────────────────
+FROM node:20-slim AS runner
+
+# System dependencies. Debian's ffmpeg ships with libass + libfreetype +
+# fontconfig, so drawtext (watermark) and subtitles (burn-in) work natively.
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        ffmpeg \
+        python3 \
+        python3-pip \
+        python3-venv \
+        curl \
+        ca-certificates \
+        fonts-dejavu \
+        fonts-liberation \
+        libgl1 \
+        libglib2.0-0 \
+    && rm -rf /var/lib/apt/lists/*
+
+# Python tooling — yt-dlp for downloads + MediaPipe/OpenCV for Smart Reframe.
+# `--break-system-packages` allowed on Debian slim because we don't ship a
+# system Python application; this is a single-purpose container.
+RUN pip3 install --no-cache-dir --break-system-packages \
+        yt-dlp \
+        "mediapipe>=0.10" \
+        opencv-python-headless \
+        numpy \
+    && yt-dlp --version \
+    && python3 -c "import mediapipe, cv2; print(f'mediapipe {mediapipe.__version__}, opencv {cv2.__version__}')"
+
+WORKDIR /app
+
+# Copy node_modules from deps stage
+COPY --from=deps /app/node_modules ./node_modules
+
+# Copy source
+COPY package.json package-lock.json ./
+COPY tsconfig.json ./
+COPY prisma ./prisma
+COPY prisma.config.ts ./
+COPY src ./src
+COPY worker ./worker
+COPY scripts ./scripts
+
+# Generate Prisma client
+RUN npx prisma generate
+
+# Non-root user for security (Debian-style)
+RUN groupadd --system worker && useradd --system --gid worker --create-home worker \
+    && chown -R worker:worker /app
+USER worker
+
+# Temp dir for video processing (worker creates subdirs here)
+# The container user needs write access — parent dir owned by worker
+ENV TMPDIR=/tmp
+
+HEALTHCHECK --interval=30s --timeout=10s --start-period=15s --retries=3 \
+    CMD node -e "require('ioredis'); console.log('ok')" || exit 1
+
+CMD ["node_modules/.bin/tsx", "--tsconfig", "worker/tsconfig.json", "worker/index.ts"]

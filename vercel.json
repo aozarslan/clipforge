@@ -1,0 +1,78 @@
+{
+  "buildCommand": "prisma generate && next build",
+  "framework": "nextjs",
+  "regions": ["fra1"],
+  "functions": {
+    "src/app/api/upload/presigned/route.ts": {
+      "maxDuration": 30
+    },
+    "src/app/api/upload/complete/route.ts": {
+      "maxDuration": 30
+    },
+    "src/app/api/upload/batch/presigned/route.ts": {
+      "maxDuration": 30
+    },
+    "src/app/api/upload/batch/complete/route.ts": {
+      "maxDuration": 30
+    },
+    "src/app/api/upload/youtube/route.ts": {
+      "maxDuration": 30
+    },
+    "src/app/api/projects/[id]/status/route.ts": {
+      "maxDuration": 30
+    },
+    "src/app/api/projects/[id]/retry/route.ts": {
+      "maxDuration": 30
+    },
+    "src/app/api/clips/[id]/subtitle/route.ts": {
+      "maxDuration": 30
+    },
+    "src/app/api/clips/[id]/regenerate/route.ts": {
+      "maxDuration": 60
+    },
+    "src/app/api/clips/[id]/download/route.ts": {
+      "maxDuration": 30
+    },
+    "src/app/api/clips/[id]/url/route.ts": {
+      "maxDuration": 15
+    },
+    "src/app/api/r2-proxy/route.ts": {
+      "maxDuration": 60
+    },
+    "src/app/api/billing/checkout/route.ts": {
+      "maxDuration": 30
+    },
+    "src/app/api/billing/callback/route.ts": {
+      "maxDuration": 30
+    },
+    "src/app/api/billing/webhook/route.ts": {
+      "maxDuration": 30
+    }
+  },
+  "headers": [
+    {
+      "source": "/api/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "DENY" },
+        { "key": "X-XSS-Protection", "value": "1; mode=block" },
+        { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" }
+      ]
+    },
+    {
+      "source": "/(.*)",
+      "headers": [
+        { "key": "X-Content-Type-Options", "value": "nosniff" },
+        { "key": "X-Frame-Options", "value": "SAMEORIGIN" },
+        { "key": "Strict-Transport-Security", "value": "max-age=63072000; includeSubDomains; preload" },
+        { "key": "Permissions-Policy", "value": "camera=(), microphone=(), geolocation=()" }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/sitemap.xml",
+      "destination": "/sitemap"
+    }
+  ]
+}
