@@ -35,3 +35,5 @@ import "./scripts";
 import "./captions";
 import "./titles";
 import "./comments";
+import "./instantClip";
+import "./director";

@@ -366,6 +366,64 @@ model ClipLocalization {
   @@index([clipId])
 }
 
+// ---------------------------------------------------------------------------
+// Feature: Voice Clone — user's own voice for AI voice-overs.
+// Stores a reference to the cloned voice on the TTS provider (Eleven Labs).
+// Only one active clone per user at a time.
+// ---------------------------------------------------------------------------
+
+model VoiceClone {
+  id           String   @id @default(cuid())
+  userId       String
+  /// Provider that holds the cloned voice ("elevenlabs" | "stub")
+  provider     String
+  /// Provider-side voice ID. Null while training.
+  externalId   String?
+  /// "training" | "ready" | "failed"
+  status       String   @default("training")
+  /// User-facing name (e.g. "Ali — TR profesyonel")
+  label        String
+  /// Where the source audio sample is stored (R2 key)
+  sampleKey    String?
+  durationSec  Float?
+  errorMessage String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([userId, createdAt(sort: Desc)])
+}
+
+// ---------------------------------------------------------------------------
+// Feature: AI Avatar — user uploads a face photo; HeyGen / D-ID returns a
+// rendered video with that face speaking the supplied VO. Tracked per render
+// so the user can replay / re-download.
+// ---------------------------------------------------------------------------
+
+model AvatarRender {
+  id           String   @id @default(cuid())
+  userId       String
+  /// "heygen" | "d-id" | "stub"
+  provider     String
+  /// Provider-side render job id
+  externalId   String?
+  /// "queued" | "rendering" | "ready" | "failed"
+  status       String   @default("queued")
+  /// Source face photo (R2 key, uploaded by user)
+  faceImageKey String?
+  /// Voice clone used (FK soft link — string so we can reuse provider voices)
+  voiceCloneId String?
+  /// Text that was synthesised
+  scriptText   String
+  /// Output rendered mp4 (R2 key) once ready
+  outputKey    String?
+  durationSec  Float?
+  errorMessage String?
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  @@index([userId, createdAt(sort: Desc)])
+}
+
 model ClipAnalytics {
   id           String   @id @default(cuid())
   clipId       String
