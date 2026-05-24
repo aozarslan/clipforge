@@ -969,16 +969,26 @@ function Footer() {
           <p className="text-xs text-zinc-700">
             © {new Date().getFullYear()} ClipForge. Tüm hakları saklıdır.
           </p>
-          <div className="flex items-center gap-4 text-xs text-zinc-700">
-            <span className="flex items-center gap-1">
-              Made in Türkiye 🇹🇷
-            </span>
-            <span className="flex items-center gap-1.5">
-              iyzico ile güvenli ödeme
-              <svg className="h-3 w-3 text-emerald-700" fill="currentColor" viewBox="0 0 20 20">
-                <path fillRule="evenodd" d="M10 1a4.5 4.5 0 00-4.5 4.5V9H5a2 2 0 00-2 2v6a2 2 0 002 2h10a2 2 0 002-2v-6a2 2 0 00-2-2h-.5V5.5A4.5 4.5 0 0010 1zm3 8V5.5a3 3 0 10-6 0V9h6z" clipRule="evenodd" />
-              </svg>
-            </span>
+          <div className="flex flex-col items-center gap-3 text-xs text-zinc-700 sm:flex-row sm:gap-4">
+            <span className="flex items-center gap-1">Made in Türkiye 🇹🇷</span>
+            {/* Iyzico-supplied logo band — required by Iyzico's brand guidelines.
+                White variant for dark footer; using @2x raster for crisp retina. */}
+            <a
+              href="https://www.iyzico.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center transition hover:opacity-80"
+              aria-label="iyzico ile güvenli ödeme"
+            >
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img
+                src="/iyzico/footer_iyzico_ile_ode/White/logo_band_white@2x.png"
+                alt="iyzico ile güvenli ödeme"
+                width={200}
+                height={28}
+                className="h-7 w-auto"
+              />
+            </a>
           </div>
         </div>
       </div>

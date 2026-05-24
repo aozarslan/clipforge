@@ -321,6 +321,22 @@ function PlanCard({
           plan.ctaLabel
         )}
       </button>
+
+      {/* Iyzico trust badge — only on paid plans, satisfies Iyzico's brand
+          guideline that requires their "ile öde" mark next to the CTA. */}
+      {!isFree && !isCurrent && (
+        <div className="mt-2 flex items-center justify-center gap-1.5 text-[10px] text-zinc-600">
+          <span>Güvenli ödeme:</span>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/iyzico/checkout_iyzico_ile_ode/TR/Tr_Colored_Horizontal/iyzico_ile_ode_colored_horizontal.svg"
+            alt="iyzico ile öde"
+            width={70}
+            height={20}
+            className="h-4 w-auto opacity-80"
+          />
+        </div>
+      )}
     </motion.div>
   );
 }

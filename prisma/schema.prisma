@@ -39,7 +39,12 @@ model User {
   name             String?
   avatarUrl        String?
   plan             PlanType  @default(FREE)
+  /// LEGACY name — actually stores Iyzico's `customerReferenceCode`.
+  /// Kept as `stripeCustomerId` to avoid a migration; will be renamed to
+  /// `iyzicoCustomerReferenceCode` in a future phase. Read-equivalent.
   stripeCustomerId String?   @unique
+  /// LEGACY name — actually stores Iyzico's `subscriptionReferenceCode`.
+  /// Same legacy reason as above.
   stripeSubId      String?
   creditsUsed      Int       @default(0)
   creditsLimit     Int       @default(3)
