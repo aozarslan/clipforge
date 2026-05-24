@@ -17,9 +17,19 @@ export async function createServerClient() {
       cookies: {
         getAll: () => cookieStore.getAll(),
         setAll: (cookiesToSet) => {
-          cookiesToSet.forEach(({ name, value, options }) => {
-            cookieStore.set(name, value, options);
-          });
+          // Next.js 16: `cookies().set()` is forbidden from Server Components
+          // (only Server Actions + Route Handlers may mutate cookies). When
+          // called from a Server Component the middleware/proxy layer has
+          // already refreshed the session, so swallowing this error is the
+          // documented Supabase SSR pattern. See:
+          // https://supabase.com/docs/guides/auth/server-side/nextjs
+          try {
+            cookiesToSet.forEach(({ name, value, options }) => {
+              cookieStore.set(name, value, options);
+            });
+          } catch {
+            // ignore — Server Component context, middleware handles refresh
+          }
         },
       },
     }

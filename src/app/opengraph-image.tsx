@@ -85,22 +85,27 @@ export default function OGImage() {
           </span>
         </div>
 
-        {/* Main headline */}
+        {/* Main headline — Satori (next/og) requires display:flex on any
+            <div> with multiple children. We use flex-wrap so the highlighted
+            span can break naturally. */}
         <div
           style={{
+            display: "flex",
+            flexWrap: "wrap",
+            justifyContent: "center",
+            gap: "0 14px",
             fontSize: 58,
             fontWeight: 900,
             color: "white",
             letterSpacing: "-0.03em",
             lineHeight: 1.1,
-            textAlign: "center",
             maxWidth: 900,
             marginBottom: 20,
           }}
         >
-          Uzun Videoları{" "}
+          <span>Uzun Videoları</span>
           <span style={{ color: "#a78bfa" }}>Viral Kliplere</span>
-          {" "}Dönüştür
+          <span>Dönüştür</span>
         </div>
 
         {/* Sub */}

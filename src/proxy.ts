@@ -1,14 +1,15 @@
 /**
- * Edge middleware — runs before every request that matches `config.matcher`.
+ * Edge proxy — runs before every request that matches `config.matcher`.
+ *
+ * Next.js 16 renamed `middleware.ts` → `proxy.ts`. The exported function
+ * must now be named `proxy` (was `middleware`). Behaviour and `config`
+ * matcher are identical.
  *
  * Responsibilities:
  *  1. Security headers on every response (CSP, HSTS, X-Frame-Options, etc.)
  *  2. Request ID for tracing (correlates browser ↔ server logs)
  *  3. Auth gating for /dashboard, /new, /project, etc.
  *  4. Locale detection for future i18n (sets `x-locale` header)
- *
- * NOTE: Next.js 16 prefers `proxy.ts` over `middleware.ts` but the runtime
- * still supports the legacy filename. File rename is a non-breaking future task.
  */
 
 import { createServerClient } from "@supabase/ssr";
@@ -188,7 +189,7 @@ function generateRequestId(): string {
   return `req_${crypto.randomUUID().slice(0, 8)}`;
 }
 
-export async function middleware(request: NextRequest) {
+export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const requestId = request.headers.get("x-request-id") ?? generateRequestId();
   const locale = detectLocale(request);
