@@ -11,10 +11,53 @@ export interface ProjectCardProject {
   createdAt: Date;
   _count: { clips: number };
   clips: { thumbnailKey: string | null }[];
+  /** Optional Project Health Score (0-100). Computed on the server. */
+  healthScore?: number | null;
+  /** Health band — drives badge color */
+  healthBand?: "excellent" | "good" | "needs_work" | "poor" | "empty" | null;
 }
 
 interface Props {
   project: ProjectCardProject;
+}
+
+/**
+ * Health badge — small chip in the project card corner. Colour-coded per band.
+ * Empty band → no badge (avoids visual noise for brand-new projects).
+ */
+function HealthBadge({
+  score,
+  band,
+}: {
+  score: number;
+  band: NonNullable<ProjectCardProject["healthBand"]>;
+}) {
+  if (band === "empty") return null;
+  const cls =
+    band === "excellent"
+      ? "bg-emerald-500/15 text-emerald-300 ring-emerald-500/40"
+      : band === "good"
+      ? "bg-violet-500/15 text-violet-300 ring-violet-500/40"
+      : band === "needs_work"
+      ? "bg-amber-500/15 text-amber-300 ring-amber-500/40"
+      : "bg-red-500/15 text-red-300 ring-red-500/40";
+  const emoji =
+    band === "excellent"
+      ? "🚀"
+      : band === "good"
+      ? "✓"
+      : band === "needs_work"
+      ? "⚠"
+      : "🚨";
+  return (
+    <span
+      className={`absolute left-2 top-2 inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-black tabular-nums ring-1 backdrop-blur ${cls}`}
+      title={`Health Score ${score} / 100`}
+    >
+      <span>{emoji}</span>
+      <span>{score}</span>
+    </span>
+  );
 }
 
 /**
@@ -68,6 +111,10 @@ export default function ProjectCard({ project }: Props) {
             {formatDuration(project.duration)}
           </span>
         ) : null}
+        {/* Health badge — corner pill */}
+        {typeof project.healthScore === "number" && project.healthBand && (
+          <HealthBadge score={project.healthScore} band={project.healthBand} />
+        )}
       </div>
 
       {/* Info */}

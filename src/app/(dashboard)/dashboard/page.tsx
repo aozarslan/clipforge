@@ -7,6 +7,7 @@ import ProjectCard from "@/components/project/ProjectCard";
 import QuickActions from "./QuickActions";
 import TipsCarousel from "./TipsCarousel";
 import ActivityFeed from "@/components/dashboard/ActivityFeed";
+import InsightsWidget from "@/components/dashboard/InsightsWidget";
 
 // ---------------------------------------------------------------------------
 // Stat card
@@ -167,6 +168,9 @@ export default async function DashboardPage() {
       {activeBatches.length > 0 && (
         <BatchProgressSection initialBatches={activeBatches} />
       )}
+
+      {/* AI-powered top-3 personalised recommendations */}
+      <InsightsWidget />
 
       {/* Quick actions widget — 4 entry points */}
       <QuickActions />

@@ -98,6 +98,41 @@ export async function POST(req: NextRequest) {
     inviteId: invite.id,
   });
 
+  // Resolve team name + inviter name for the email
+  const [teamInfo, inviter] = await Promise.all([
+    prisma.team.findUnique({
+      where: { id: team.id },
+      select: { name: true },
+    }),
+    prisma.user.findUnique({
+      where: { id: authUser.id },
+      select: { name: true, email: true },
+    }),
+  ]);
+
+  const baseUrl =
+    process.env.NEXT_PUBLIC_APP_URL ?? "https://clipforge.app";
+  const acceptUrl = `${baseUrl}/team/accept/${invite.token}`;
+
+  // Fire-and-forget — failure doesn't block the API response. UI still
+  // surfaces the copyable accept-link in case email never arrives.
+  void (async () => {
+    const { teamInviteEmail, sendEmail } = await import("@/lib/email");
+    const tpl = teamInviteEmail({
+      inviterName:
+        inviter?.name ?? inviter?.email?.split("@")[0] ?? "Bir kullanıcı",
+      teamName: teamInfo?.name ?? "ClipForge",
+      role: parsed.data.role,
+      acceptUrl,
+    });
+    await sendEmail({
+      to: invite.email,
+      subject: tpl.subject,
+      html: tpl.html,
+      text: tpl.text,
+    });
+  })();
+
   return NextResponse.json(
     successResponse({
       invite: {

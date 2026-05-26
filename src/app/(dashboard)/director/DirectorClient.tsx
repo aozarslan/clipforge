@@ -51,14 +51,19 @@ export default function DirectorClient() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [plan, setPlan] = useState<DirectorPlan | null>(null);
+  /** Streamed raw text — preview while waiting for full JSON parse */
+  const [streamPreview, setStreamPreview] = useState<string>("");
 
   async function generate() {
     if (busy || topic.trim().length < 5) return;
     setBusy(true);
     setError(null);
     setPlan(null);
+    setStreamPreview("");
     try {
-      const res = await fetch("/api/director", {
+      // Use the streaming endpoint — server pushes tokens via SSE so the
+      // user sees progress instead of a 5-10s frozen button.
+      const res = await fetch("/api/director/stream", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -67,9 +72,63 @@ export default function DirectorClient() {
           durationSec: duration,
         }),
       });
-      const json = await res.json();
-      if (!json.success) throw new Error(json.error ?? "Üretilemedi");
-      setPlan(json.data.plan);
+      if (!res.ok) {
+        const j = await res.json().catch(() => ({ error: "Hata" }));
+        throw new Error(j.error ?? `HTTP ${res.status}`);
+      }
+      if (!res.body) {
+        throw new Error("Stream gövdesi yok");
+      }
+
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = "";
+      let donePlan: DirectorPlan | null = null;
+
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+
+        // SSE frames are separated by blank line. Process each fully-received
+        // frame; keep partial in `buffer`.
+        let nlIdx: number;
+        // eslint-disable-next-line no-cond-assign
+        while ((nlIdx = buffer.indexOf("\n\n")) !== -1) {
+          const frame = buffer.slice(0, nlIdx);
+          buffer = buffer.slice(nlIdx + 2);
+          const lines = frame.split("\n");
+          let event = "message";
+          let data = "";
+          for (const line of lines) {
+            if (line.startsWith("event:")) event = line.slice(6).trim();
+            else if (line.startsWith("data:"))
+              data += line.slice(5).trim();
+          }
+          if (!data) continue;
+          try {
+            const parsed = JSON.parse(data);
+            if (event === "delta" && typeof parsed.text === "string") {
+              setStreamPreview((prev) => prev + parsed.text);
+            } else if (event === "done" && parsed.plan) {
+              donePlan = parsed.plan as DirectorPlan;
+            } else if (event === "error") {
+              throw new Error(parsed.error ?? "Stream hatası");
+            }
+          } catch (e) {
+            // If JSON.parse fails on a fragment, just skip it
+            if (event === "error") {
+              throw e instanceof Error ? e : new Error(String(e));
+            }
+          }
+        }
+      }
+
+      if (!donePlan) {
+        throw new Error("Plan üretilemedi — stream done event'i gelmedi");
+      }
+      setPlan(donePlan);
+      setStreamPreview("");
       toast.success("Plan hazır");
     } catch (e) {
       setError(e instanceof Error ? e.message : "Hata");
@@ -213,6 +272,29 @@ export default function DirectorClient() {
             </p>
           )}
         </motion.div>
+
+        {/* Stream preview — visible while tokens arriving */}
+        <AnimatePresence>
+          {busy && streamPreview && (
+            <motion.div
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0 }}
+              className="rounded-2xl border border-violet-500/30 bg-violet-500/[0.04] p-4"
+            >
+              <div className="mb-2 flex items-center gap-2 text-[10px] font-bold uppercase tracking-widest text-violet-300">
+                <span className="relative flex h-1.5 w-1.5">
+                  <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-violet-400 opacity-75" />
+                  <span className="relative inline-flex h-1.5 w-1.5 rounded-full bg-violet-500" />
+                </span>
+                Yönetmen akışı… {streamPreview.length} karakter
+              </div>
+              <pre className="max-h-48 overflow-y-auto whitespace-pre-wrap font-mono text-[11px] leading-relaxed text-zinc-400">
+                {streamPreview.slice(-1200)}
+              </pre>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         {/* Plan */}
         <AnimatePresence mode="wait">

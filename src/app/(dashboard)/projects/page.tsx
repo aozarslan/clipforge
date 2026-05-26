@@ -8,6 +8,7 @@ import {
   type StatusBucket,
 } from "@/components/project/projectStatus";
 import ProjectsSelectableGrid from "./ProjectsSelectableGrid";
+import { computeMultiProjectHealth } from "@/lib/project-health";
 
 // ---------------------------------------------------------------------------
 // Config
@@ -98,6 +99,18 @@ export default async function ProjectsPage({
     }),
   ]);
 
+  // Health scores for each visible project — batched so it's N parallel DB
+  // queries instead of N×6 (each computeProjectHealth is one query).
+  const healthMap = await computeMultiProjectHealth(projects.map((p) => p.id));
+  const projectsWithHealth = projects.map((p) => {
+    const h = healthMap.get(p.id);
+    return {
+      ...p,
+      healthScore: h?.score ?? null,
+      healthBand: h?.band ?? null,
+    };
+  });
+
   const totalPages = Math.max(1, Math.ceil(totalCount / PAGE_SIZE));
   const hasPrev = page > 1;
   const hasNext = page < totalPages;
@@ -173,7 +186,7 @@ export default async function ProjectsPage({
       {projects.length === 0 ? (
         <EmptyResult q={q} bucket={bucket} />
       ) : (
-        <ProjectsSelectableGrid projects={projects} />
+        <ProjectsSelectableGrid projects={projectsWithHealth} />
       )}
 
       {/* Pagination */}

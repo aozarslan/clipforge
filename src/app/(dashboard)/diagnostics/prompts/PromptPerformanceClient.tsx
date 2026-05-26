@@ -16,6 +16,7 @@ import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import { cn } from "@/lib/utils";
+import DecisionsPanel from "./DecisionsPanel";
 
 type SinceWindow = "7d" | "14d" | "30d" | "90d";
 
@@ -168,6 +169,9 @@ export default function PromptPerformanceClient() {
             ⚠️ {error}
           </div>
         )}
+
+        {/* Reinforcement Engine pending decisions — always shown, fetches itself */}
+        <DecisionsPanel />
 
         {loading && !data ? (
           <Skeleton />

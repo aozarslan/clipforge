@@ -170,6 +170,38 @@ export async function POST(req: NextRequest, { params }: Params) {
     decision: parsed.data.decision,
   });
 
+  // Email the clip owner about the decision. Fire-and-forget so we don't
+  // block the reviewer's response.
+  void (async () => {
+    const [owner, clip] = await Promise.all([
+      prisma.user.findUnique({
+        where: { id: approval.requestedBy },
+        select: { name: true, email: true },
+      }),
+      prisma.clip.findUnique({
+        where: { id: approval.clipId },
+        select: { title: true },
+      }),
+    ]);
+    if (!owner?.email) return;
+    const baseUrl =
+      process.env.NEXT_PUBLIC_APP_URL ?? "https://clipforge.app";
+    const { approvalDecisionEmail, sendEmail } = await import("@/lib/email");
+    const tpl = approvalDecisionEmail({
+      ownerName: owner.name ?? owner.email.split("@")[0],
+      clipTitle: clip?.title ?? "Klip",
+      decision: parsed.data.decision,
+      reviewerNote: parsed.data.reviewerNote ?? null,
+      clipUrl: `${baseUrl}/share/${approval.clipId}`,
+    });
+    await sendEmail({
+      to: owner.email,
+      subject: tpl.subject,
+      html: tpl.html,
+      text: tpl.text,
+    });
+  })();
+
   return NextResponse.json(successResponse({ approval: updated }), {
     headers: rateLimitHeaders(rl),
   });

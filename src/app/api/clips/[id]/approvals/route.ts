@@ -25,6 +25,8 @@ type Params = { params: Promise<{ id: string }> };
 const createSchema = z.object({
   note: z.string().max(400).optional(),
   expiresInDays: z.number().int().min(1).max(30).optional().default(7),
+  /** If provided, sends an email to this address with the accept link. */
+  reviewerEmail: z.email().optional(),
 });
 
 function makeToken(): string {
@@ -126,7 +128,39 @@ export async function POST(req: NextRequest, { params }: Params) {
     userId: authUser.id,
     clipId,
     approvalId: created.id,
+    emailRequested: !!parsed.data.reviewerEmail,
   });
+
+  // Optional reviewer email — fire-and-forget
+  if (parsed.data.reviewerEmail) {
+    const requester = await prisma.user.findUnique({
+      where: { id: authUser.id },
+      select: { name: true, email: true },
+    });
+    const clipInfo = await prisma.clip.findUnique({
+      where: { id: clipId },
+      select: { title: true },
+    });
+    const baseUrl =
+      process.env.NEXT_PUBLIC_APP_URL ?? "https://clipforge.app";
+    void (async () => {
+      const { approvalRequestEmail, sendEmail } = await import("@/lib/email");
+      const tpl = approvalRequestEmail({
+        requesterName:
+          requester?.name ?? requester?.email?.split("@")[0] ?? "Bir kullanıcı",
+        clipTitle: clipInfo?.title ?? "Klip",
+        note: parsed.data.note ?? null,
+        reviewUrl: `${baseUrl}/approve/${created.token}`,
+        expiresAt,
+      });
+      await sendEmail({
+        to: parsed.data.reviewerEmail!,
+        subject: tpl.subject,
+        html: tpl.html,
+        text: tpl.text,
+      });
+    })();
+  }
 
   return NextResponse.json(
     successResponse({
