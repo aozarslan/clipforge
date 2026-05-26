@@ -37,3 +37,4 @@ import "./titles";
 import "./comments";
 import "./instantClip";
 import "./director";
+import "./onboarding";

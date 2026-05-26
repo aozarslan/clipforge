@@ -610,6 +610,32 @@ export async function runGenerateContentJob(
 
   await job.updateProgress(100);
 
+  // ── 4b. Embed each ready clip for similar-clip semantic search ────────
+  // Fire-and-forget; failure here doesn't break the user-visible pipeline.
+  // Worker stays alive long enough on Railway (no Vercel edge timeout) so
+  // this is fine to await *inside* but with a Promise.allSettled.
+  try {
+    const readyClips = await prisma.clip.findMany({
+      where: { projectId, status: "READY" },
+      select: { id: true },
+    });
+    const { embedClip } = await import("@/lib/embeddings");
+    const results = await Promise.allSettled(
+      readyClips.map((c) => embedClip(c.id))
+    );
+    const okCount = results.filter(
+      (r) => r.status === "fulfilled" && r.value === true
+    ).length;
+    console.log(
+      `[generateContent] Embedded ${okCount}/${readyClips.length} clips for project ${projectId}`
+    );
+  } catch (err) {
+    console.warn(
+      `[generateContent] Embedding step failed for project ${projectId}:`,
+      err instanceof Error ? err.message : err
+    );
+  }
+
   // ── 5. Auto-enqueue subtitle burn-in for each clip ───────────────────
   // Subtitles run AFTER the project is COMPLETED so the user sees clips
   // immediately. Each burnSubtitles job produces a `_subtitled.mp4` variant

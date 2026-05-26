@@ -1,11 +1,13 @@
 generator client {
-  provider = "prisma-client-js"
+  provider        = "prisma-client-js"
+  previewFeatures = ["postgresqlExtensions"]
 }
 
 datasource db {
-  provider  = "postgresql"
-  url       = env("DATABASE_URL")
-  directUrl = env("DIRECT_URL")
+  provider   = "postgresql"
+  url        = env("DATABASE_URL")
+  directUrl  = env("DIRECT_URL")
+  extensions = [vector]
 }
 
 enum PlanType {
@@ -57,6 +59,12 @@ model User {
   projects         Project[]
   socialAccounts   SocialAccount[]
   projectTemplates ProjectTemplate[]
+  /// Set when user finishes (or skips) the onboarding wizard.
+  /// Null = onboarding wizard not yet shown / not completed.
+  onboardedAt      DateTime?
+  /// Optional niche captured during onboarding (e.g. "B2B SaaS founder").
+  /// Used by AI Director / Instant Clip when no per-request niche provided.
+  niche            String?
 }
 
 /// Connected social media accounts for ground-truth analytics integration.
@@ -160,8 +168,21 @@ model Clip {
   analytics       ClipAnalytics[]
   localizations   ClipLocalization[]
 
+  /// OpenAI text-embedding-3-small vector (1536 dims) of transcript + hook +
+  /// caption. Used for "Similar clips" semantic search via pgvector cosine.
+  /// Nullable until the embed-clip worker job populates it.
+  embedding Unsupported("vector(1536)")?
+
   @@index([projectId])
   @@index([scheduledFor])
+  // Hot query: "this user's READY clips for project list / dashboard"
+  @@index([projectId, status])
+  // Hot query: "list user's recent clips" (joined via project)
+  @@index([projectId, createdAt(sort: Desc)])
+  // Hot query: "published clips for analytics aggregation"
+  @@index([publishedAt])
+  // ivfflat / hnsw indexes for vector similarity are added via raw SQL after
+  // db push (CREATE INDEX ... USING hnsw (embedding vector_cosine_ops)).
 }
 
 model UsageLog {
@@ -173,6 +194,10 @@ model UsageLog {
   createdAt   DateTime @default(now())
 
   @@index([userId, createdAt])
+  // Hot query: "this user's clip_feedback events in last 30d" — admin/memetic
+  @@index([userId, action, createdAt(sort: Desc)])
+  // Hot query: "all ai_prompt_used events since X" — reinforcement engine
+  @@index([action, createdAt(sort: Desc)])
 }
 
 // ---------------------------------------------------------------------------
@@ -331,6 +356,8 @@ model Referral {
 
   @@index([inviterId])
   @@index([inviteeId])
+  // Hot query: pending paid referrals (Stripe webhook reward step)
+  @@index([inviterId, status])
 }
 
 // ---------------------------------------------------------------------------
@@ -427,6 +454,33 @@ model AvatarRender {
   updatedAt    DateTime @updatedAt
 
   @@index([userId, createdAt(sort: Desc)])
+}
+
+// ---------------------------------------------------------------------------
+// Feature: Prompt Reinforcement Engine v2
+//
+// Each nightly cron run produces a set of PromptDecisions (promote /
+// deprecate). Admin reviews + applies them via /diagnostics/prompts UI.
+// Upsert composite ensures one pending decision per (key, version, kind).
+// ---------------------------------------------------------------------------
+
+model PromptDecision {
+  id         String   @id @default(cuid())
+  promptKey  String
+  version    String
+  /// "promote_to_stable" | "deprecate_stale" | "deprecate_loser"
+  kind       String
+  reason     String
+  /// Snapshot of VersionStats at decision time (for audit)
+  stats      Json
+  /// Null = pending admin action. Set when admin applies the decision.
+  appliedAt  DateTime?
+  appliedBy  String?
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@unique([promptKey, version, kind])
+  @@index([appliedAt])
 }
 
 model ClipAnalytics {
