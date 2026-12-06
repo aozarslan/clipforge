@@ -1,5 +1,7 @@
 # ClipForge
 
+> **English:** ClipForge is an AI-powered video clip engine that automatically turns long videos into viral short clips. Stack: Next.js 16, TypeScript, Supabase, Prisma, BullMQ + Upstash Redis, Cloudflare R2, OpenAI Whisper, Anthropic Claude, iyzico payments.
+
 AI destekli video klip motoru. Uzun videoları otomatik olarak viral klipler haline getirir.
 
 ## Tech Stack
